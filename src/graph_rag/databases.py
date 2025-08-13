@@ -2,7 +2,7 @@ import os, sys
 import numpy as np
 import pandas as pd
 import numpy.typing as npt
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from dotenv import load_dotenv
 from loguru import logger
 import asyncio, json
@@ -737,6 +737,8 @@ class GraphitiClient:
         self.llm_api_key = os.environ.get('LLM_API_KEY', 'abc')
         self.llm_choice = os.environ.get('LLM_CHOICE', 'llama3.1')
 
+        logger.info(f'LLM Choice: {self.llm_choice}')
+
         if not self.llm_api_key:
             raise ValueError('LLM_API_KEY is not set')
 
@@ -814,7 +816,7 @@ class GraphitiClient:
 
         if not self._initialized: await self.initialize()
 
-        episode_timestamp: datetime = timestamp or datetime.utcnow()
+        episode_timestamp: datetime = timestamp or datetime.now(timezone.utc)
 
         await self.graphiti.add_episode(
             name=episode_id, 

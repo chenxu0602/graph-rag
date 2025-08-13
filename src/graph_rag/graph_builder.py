@@ -39,6 +39,7 @@ import spacy
 from spacy.pipeline import EntityRuler
 from spacy.matcher import PhraseMatcher
 from spacy.util import filter_spans
+from spacy.tokens import Span
 
 try:
     from rapidfuzz import process
@@ -87,7 +88,7 @@ class EntityExtractor:
         # EntityRuler to guarantee your company lexicon shows up as ORG
         self.ruler: EntityRuler = self.nlp.add_pipe('entity_ruler', before='ner')
 
-        companies = sorted(self.entities['company'], key=len, reverse=True)
+        companies = sorted(self.entities['companies'], key=len, reverse=True)
         self.ruler.add_patterns(
             [
                 {
@@ -100,10 +101,10 @@ class EntityExtractor:
 
         # Phrase matchers (boundary-safe, case-insensitive)
         self.tech_matcher = PhraseMatcher(self.nlp.vocab, attr='LOWER')
-        self.tech_matcher.add('TECH', [self.nlp.make_doc(t) for t in self.entities['technology']])
+        self.tech_matcher.add('TECH', [self.nlp.make_doc(t) for t in self.entities['technologies']])
 
         self.cmdty_matcher = PhraseMatcher(self.nlp.vocab, attr="LOWER")
-        self.cmdty_matcher.add("CMDTY", [self.nlp.make_doc(t) for t in self.entities['commodity']])
+        self.cmdty_matcher.add("CMDTY", [self.nlp.make_doc(t) for t in self.entities['commodities']])
 
         self.company_alias   = {k.casefold(): v for k, v in self.entities['company_alias'].items()}
         self.commodity_alias = {k.casefold(): v for k, v in self.entities['commodity_alias'].items()}
@@ -117,9 +118,9 @@ class EntityExtractor:
         self.asset_matcher   = PhraseMatcher(self.nlp.vocab, attr='LOWER')
         self.protocol_matcher= PhraseMatcher(self.nlp.vocab, attr='LOWER')
 
-        self.chain_matcher.add('CHAIN',      [self.nlp.make_doc(t) for t in self.entities.get('blockchain', [])])
-        self.asset_matcher.add('ASSET',      [self.nlp.make_doc(t) for t in self.entities.get('crypto_asset', [])])
-        self.protocol_matcher.add('PROTOCOL',[self.nlp.make_doc(t) for t in self.entities.get('protocol', [])])
+        self.chain_matcher.add('CHAIN',      [self.nlp.make_doc(t) for t in self.entities.get('blockchains', [])])
+        self.asset_matcher.add('ASSET',      [self.nlp.make_doc(t) for t in self.entities.get('crypto_assets', [])])
+        self.protocol_matcher.add('PROTOCOL',[self.nlp.make_doc(t) for t in self.entities.get('protocols', [])])
 
         self.blockchain_alias = {k.casefold(): v for k, v in self.entities.get('blockchain_alias',{}).items()}
         self.asset_alias      = {k.casefold(): v for k, v in self.entities.get('asset_alias',{}).items()}
@@ -142,6 +143,7 @@ class EntityExtractor:
         out = []
         for doc in self.nlp.pipe(texts, batch_size=16):
             out += self._extract_from_doc(doc),
+
         return out
 
 
@@ -152,12 +154,11 @@ class EntityExtractor:
 
     def _extract_from_doc(self, doc) -> Entities:
         # Boundary-safe phrase matches
-        tech_spans   = [doc[start:end] for _, start, end in self.tech_matcher(doc)]
-        cmdty_spans = [doc[start:end] for _, start, end in self.cmdty_matcher(doc)]
-
-        chain_spans  = [doc[s:e] for _, s, e in self.chain_matcher(doc)]
-        asset_spans  = [doc[s:e] for _, s, e in self.asset_matcher(doc)]
-        proto_spans  = [doc[s:e] for _, s, e in self.protocol_matcher(doc)]
+        tech_spans   = [Span(doc, start, end, label=self.nlp.vocab.strings['TECH']) for _, start, end  in self.tech_matcher(doc)]
+        cmdty_spans  = [Span(doc, start, end, label=self.nlp.vocab.strings['CMDTY']) for _, start, end in self.cmdty_matcher(doc)]
+        chain_spans  = [Span(doc, start, end, label=self.nlp.vocab.strings['CHAIN']) for _, start, end in self.chain_matcher(doc)]
+        asset_spans  = [Span(doc, start, end, label=self.nlp.vocab.strings['ASSET']) for _, start, end in self.asset_matcher(doc)]
+        proto_spans  = [Span(doc, start, end, label=self.nlp.vocab.strings['PROTOCOL']) for _, start, end in self.protocol_matcher(doc)]
 
 
         spans = filter_spans(
@@ -180,22 +181,22 @@ class EntityExtractor:
             elif span.label_ in ('GPE', 'LOC'):
                 locations += self._span_record(span),
             elif span.label_ == 'TECH':
-                technologies +=  self._canon_record(span, self._canon_tech)
+                technologies +=  self._canon_record(span, self._canon_tech),
             elif span.label_ == 'CMDTY':
-                commodities += self._canon_record(span, self._canon_cmdty)
+                commodities += self._canon_record(span, self._canon_cmdty),
             elif span.label_ == 'CHAIN':
-                blockchains.append(self._canon_record(span, self._canon_chain))
+                blockchains += self._canon_record(span, self._canon_chain),
             elif span.label_ == 'ASSET':
-                crypto_assets.append(self._canon_record(span, self._canon_asset))
+                crypto_assets += self._canon_record(span, self._canon_asset),
             elif span.label_ == 'PROTOCOL':
-                protocols.append(self._canon_record(span, self._canon_protocol))
+                protocols += self._canon_record(span, self._canon_protocol),
 
         # de-dup (keep first occurrence for stable offsets)
-        companies       = self._uniq(companies, key=lambda x: x['canonical'].casefold())
-        people          = self._uniq(people,    key=lambda x: x['text'].casefold())
-        locations       = self._uniq(locations, key=lambda x: x['text'].casefold())
+        companies       = self._uniq(companies,    key=lambda x: x['canonical'].casefold())
+        people          = self._uniq(people,       key=lambda x: x['text'].casefold())
+        locations       = self._uniq(locations,    key=lambda x: x['text'].casefold())
         technologies    = self._uniq(technologies, key=lambda x: x['canonical'].casefold())
-        commodities     = self._uniq(commodities, key=lambda x: x['canonical'].casefold())
+        commodities     = self._uniq(commodities,  key=lambda x: x['canonical'].casefold())
 
         # identifiers via regex (keep offsets)
         identifiers.extend(self._scan_identifiers(doc.text))
@@ -204,7 +205,7 @@ class EntityExtractor:
         protocols     = self._uniq(protocols,     key=lambda x: x['canonical'].casefold())
         identifiers   = self._uniq(identifiers,   key=lambda x: (x['type'], x['text']))
 
-        return Entities(
+        entity = Entities(
             companies       = companies,
             people          = people,
             locations       = locations,
@@ -215,6 +216,8 @@ class EntityExtractor:
             protocols       = protocols,
             identifiers     = identifiers,
         )
+
+        return entity
 
 
     @staticmethod
@@ -251,7 +254,7 @@ class EntityExtractor:
         key = s.casefold()
 
         if key in self.company_alias:
-            return self.commodity_alias[key]
+            return self.company_alias[key]
 
         if HAVE_FUZZ:
             match = process.extractOne(
@@ -391,6 +394,8 @@ class GraphBuilder:
         for i, chunk in enumerate(chunks):
             episode_id = f'{document_source}_{chunk.index}_{datetime.now(timezone.utc).timestamp()}'
             source_desc = f'Document: {document_title} (Chunk: {chunk.index})'
+
+            logger.info(f'Processing chunk {i} {episode_id} ...')
 
             try:
                 episode_content = self._prepare_episode_content(
@@ -566,9 +571,9 @@ async def main():
         result = await graph_builder.add_document_to_graph(
             ref_time=datetime.now(timezone.utc),
             chunks=enriched_chunks,
-            document_title="AI Company Developments",
+            document_title="Blockchain dev",
             document_source="example.md",
-            document_metadata={"topic": "AI", "date": "2024"}
+            document_metadata={"topic": "Crypto", "date": "2024"}
         )
         
         print(f"Graph building result: {result}")

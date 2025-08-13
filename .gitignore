@@ -12,3 +12,6 @@ wheels/
 uv.lock
 
 src/config
+
+data
+

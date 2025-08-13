@@ -196,7 +196,7 @@ class IngestionResult(BaseModel):
     title:                  str
     chunks_created:         int
     entities_extracted:     int
-    relationship_created:   int
+    relationships_created:   int
     processing_time_ms:     float
     errors:                 list[str] = Field(default_factory=list)
 
